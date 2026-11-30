@@ -7,7 +7,9 @@ import {
   toHex,
   shade,
   faceColor,
-  FACE_SHADE,
+  FACE_SHIFT,
+  hexToHsl,
+  shiftColor,
   setPixel,
   getPixel,
   fillRect,
@@ -32,13 +34,38 @@ test('canvas: shade is deterministic', () => {
   assert.equal(shade('#339e00', 0.88), shade('#339e00', 0.88));
 });
 
-test('canvas: faceColor follows the fixed shade rule', () => {
-  assert.equal(FACE_SHADE.top > FACE_SHADE.front, true);
-  assert.equal(FACE_SHADE.front, 1.0);
-  assert.equal(FACE_SHADE.bottom < FACE_SHADE.left, true);
+test('canvas: faceColor follows the per-face HSL rule', () => {
+  assert.equal(FACE_SHIFT.top, 1);
+  assert.equal(FACE_SHIFT.front, 0);
+  assert.equal(FACE_SHIFT.bottom, -2);
   assert.equal(faceColor('#808080', 'front'), '#808080');
-  assert.equal(faceColor('#808080', 'top'), shade('#808080', FACE_SHADE.top));
+  // Top is lightest, bottom darkest, sides and back one step down.
+  const l = (hex) => hexToHsl(hex).l;
+  const mid = '#808080';
+  assert.ok(l(faceColor(mid, 'top')) > l(mid), 'top should lighten');
+  assert.ok(l(faceColor(mid, 'right')) < l(mid), 'side should darken');
+  assert.equal(faceColor(mid, 'right'), faceColor(mid, 'left'));
+  assert.equal(faceColor(mid, 'right'), faceColor(mid, 'back'));
+  assert.ok(l(faceColor(mid, 'bottom')) < l(faceColor(mid, 'right')), 'bottom darkest');
   assert.throws(() => faceColor('#808080', 'diagonal'), /unknown face/);
+});
+
+test('canvas: faceColor never yields pure black or pure white', () => {
+  assert.notEqual(faceColor('#0c0c0c', 'bottom'), '#000000');
+  assert.notEqual(faceColor('#ffffff', 'top'), '#ffffff');
+  assert.notEqual(faceColor('#f2f2f2', 'top'), '#ffffff');
+});
+
+test('canvas: shiftColor steps in HSL, deterministically', () => {
+  const shifted = shiftColor('#a13b4c', { dh: 10, ds: 12, dl: 24 });
+  assert.equal(shifted, shiftColor('#a13b4c', { dh: 10, ds: 12, dl: 24 }));
+  assert.equal(shifted, '#dc7a7a');
+  // Darkening a red cools it toward purple and saturates it.
+  const base = hexToHsl('#a13b4c');
+  const dark = hexToHsl(shiftColor('#a13b4c', { dh: -4, ds: 13, dl: -11 }));
+  assert.ok(dark.h < base.h, 'shadow hue toward purple');
+  assert.ok(dark.s > base.s, 'shadow more saturated');
+  assert.ok(dark.l < base.l, 'shadow darker');
 });
 
 test('canvas: parseColor and toHex round-trip', () => {

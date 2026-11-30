@@ -7,15 +7,64 @@
 // painted, not composited. Overlay layers are separate canvases that the
 // renderer composites over the base.
 
-// Fixed shade rule (spec section 3.5): top lightest, front neutral, sides
-// darker, back slightly darker than front, bottom darkest.
-export const FACE_SHADE = {
-  top: 1.18,
-  front: 1.0,
-  right: 0.88,
-  left: 0.88,
-  back: 0.94,
-  bottom: 0.75,
+// HSL color helpers (report §2.3): shade steps are taken in HSL, never
+// by mixing pure black or white. Lightness clamps to 2..98 inside
+// shiftColor, so a shaded color is never pure #000000 or #ffffff.
+export function hexToHsl(hex) {
+  const [r, g, b] = parseColor(hex).map((v) => v / 255);
+  const max = Math.max(r, g, b);
+  const min = Math.min(r, g, b);
+  const l = (max + min) / 2;
+  if (max === min) return { h: 0, s: 0, l: l * 100 };
+  const d = max - min;
+  const s = l > 0.5 ? d / (2 - max - min) : d / (max + min);
+  let h;
+  if (max === r) h = ((g - b) / d + (g < b ? 6 : 0)) * 60;
+  else if (max === g) h = ((b - r) / d + 2) * 60;
+  else h = ((r - g) / d + 4) * 60;
+  return { h, s: s * 100, l: l * 100 };
+}
+
+export function hslToHex(h, s, l) {
+  h = ((h % 360) + 360) % 360;
+  s = Math.max(0, Math.min(100, s)) / 100;
+  l = Math.max(0, Math.min(100, l)) / 100;
+  const c = (1 - Math.abs(2 * l - 1)) * s;
+  const x = c * (1 - Math.abs(((h / 60) % 2) - 1));
+  const m = l - c / 2;
+  let r, g, b;
+  if (h < 60) [r, g, b] = [c, x, 0];
+  else if (h < 120) [r, g, b] = [x, c, 0];
+  else if (h < 180) [r, g, b] = [0, c, x];
+  else if (h < 240) [r, g, b] = [0, x, c];
+  else if (h < 300) [r, g, b] = [x, 0, c];
+  else [r, g, b] = [c, 0, x];
+  const to = (v) => Math.round((v + m) * 255).toString(16).padStart(2, '0');
+  return `#${to(r)}${to(g)}${to(b)}`;
+}
+
+// Shift a hex color in HSL: dh in degrees (wraps), ds/dl in points.
+// Deterministic: same input, same output.
+export function shiftColor(hex, { dh = 0, ds = 0, dl = 0 } = {}) {
+  const { h, s, l } = hexToHsl(hex);
+  return hslToHex(h + dh, s + ds, Math.max(2, Math.min(98, l + dl)));
+}
+
+// One shade step in HSL (report §2.2: highlight ~15-25% brighter,
+// shadow ~20-30% darker per step). Lightening warms the hue toward
+// yellow and desaturates; darkening cools it toward purple and saturates.
+export const FACE_STEP = { dh: 6, ds: 8, dl: 12 };
+
+// Per-face light (report §2.1): one light from above and slightly in
+// front, in whole FACE_STEPs from the base color. Top +1 (lightest),
+// front 0 (base), sides and back -1, bottom -2 (darkest).
+export const FACE_SHIFT = {
+  top: 1,
+  front: 0,
+  right: -1,
+  left: -1,
+  back: -1,
+  bottom: -2,
 };
 
 export function create(width, height) {
@@ -47,11 +96,20 @@ export function shade(hex, factor) {
   return toHex(s(r), s(g), s(b));
 }
 
-// The shaded color of a palette swatch on a given face.
+// The shaded color of a palette swatch on a given face: the per-face
+// HSL rule above, in whole steps from the base color. Deterministic.
 export function faceColor(hex, face) {
-  const factor = FACE_SHADE[face];
-  if (factor === undefined) throw new Error(`unknown face "${face}"`);
-  return shade(hex, factor);
+  const steps = FACE_SHIFT[face];
+  if (steps === undefined) throw new Error(`unknown face "${face}"`);
+  if (steps === 0) {
+    const [r, g, b] = parseColor(hex);
+    return toHex(r, g, b);
+  }
+  return shiftColor(hex, {
+    dh: FACE_STEP.dh * steps,
+    ds: -FACE_STEP.ds * steps,
+    dl: FACE_STEP.dl * steps,
+  });
 }
 
 export function setPixel(canvas, x, y, color) {
