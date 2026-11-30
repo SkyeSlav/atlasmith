@@ -67,6 +67,30 @@ export const FACE_SHIFT = {
   bottom: -2,
 };
 
+// Deterministic mottle hash (real-skins report §3 R4): a fixed function
+// of (x, y), so repaints are byte-identical. The x step (13) is wide
+// enough that an 8-wide row spans most of the 0..99 range, so no row
+// or column of a face-sized grid is a single shade; the y step (7)
+// varies the pick down every column, so it never produces vertical
+// stripes the way an x-only hash would.
+export function mottleHash(x, y) {
+  return (x * 13 + y * 7) % 100;
+}
+
+// Pick a shade from a 4-shade list [light, base, shadow, deep] by the
+// mottle hash: ~15% light, ~60% base, ~20% shadow, ~5% deep. Same
+// (x, y) always picks the same shade.
+export function mottlePick(shades, x, y) {
+  if (!Array.isArray(shades) || shades.length !== 4) {
+    throw new Error('mottlePick needs a 4-shade list [light, base, shadow, deep]');
+  }
+  const h = mottleHash(x, y);
+  if (h < 15) return shades[0];
+  if (h < 75) return shades[1];
+  if (h < 95) return shades[2];
+  return shades[3];
+}
+
 export function create(width, height) {
   return { width, height, data: Buffer.alloc(width * height * 4, 0) };
 }

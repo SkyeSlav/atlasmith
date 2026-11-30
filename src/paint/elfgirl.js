@@ -8,66 +8,59 @@
 // skirt, and pointed ears are added. The long white sleeves, white socks
 // and black shoes carry over from the reference.
 //
-// v2 (research rules applied): hair is vertical strands over a 4-step
-// gradient with 1-row checkerboard bridges at the band boundaries, a
-// stepped fringe, a shadow row under the fringe, an overlay fringe that
-// hangs 1 row lower, and concentric crown shading on the top face; the
-// face follows the report's fixed 8x8 row map; clothing folds are short
-// diagonal strokes with a parallel highlight, never solid or
-// left-to-right shading; AO sits at the neck, under the fringe, on the
-// inner limbs, and at the waist. No pillow shading, no pure-black
-// outlines, no dither on the face, eyes, or small limbs.
+// v3 (real top skins studied pixel by pixel, report §3): the 15-colour
+// cap is retired (39 colours, ramps of <=25 RGB units); hair is a
+// vertical ramp in one hue family with a radial centre highlight, the
+// orange-yellow tips dithered in where the hair ends; the overlay is
+// sparse accents only (fringe strands, strand tips, ears, one belt
+// buckle) and the white corner accents are gone; the face follows the
+// corrected row map (hair rows 0-2, skin breaks through row 3, brows
+// row 4, eyes rows 5-6, blush row 7, mouth kept per the open user
+// call); clothing is mottle, not flat fills, with one connected motif
+// per garment instead of fold strokes; arm and leg segment boundaries
+// zigzag; one deliberate asymmetry (hair over one shoulder).
+//
+// The long hair flows as one gradient from crown to ends: the head
+// back/sides carry the red ramp, and the body back continues it to the
+// orange-yellow tips at rows 2-3, so the head-back bottom and the
+// body-back top meet at the same shade with no seam. The tips live
+// where the hair ends, not at the bottom of the head.
 //
 // The painter fills every base face (the validator requires the base
-// layer fully opaque) and paints hair on the head overlay layer, leaving
-// the face opening clear on the front so the base face shows through.
-// Large fills are shaded per face by the fixed rule (top lightest, front
-// neutral, sides darker, back slightly darker, bottom darkest); the face
-// itself and small details use raw palette colors so the measured values
-// land exactly. All colors come from the palette argument; the painter
-// contains no literal hex values.
+// layer fully opaque). Large fills are shaded per face by the fixed
+// rule (top lightest, front neutral, sides darker, back slightly
+// darker, bottom darkest); the face itself uses raw palette colors so
+// the measured values land exactly. All colors come from the palette
+// argument; the painter contains no literal hex values.
 
 import { faceRect } from '../layout.js';
 import { fillRect, faceColor } from '../canvas.js';
 
 export const variant = 'slim';
 
-// The face, as an 8x8 map of palette keys (face-local rows), checked
-// against the research report's fixed row map (§5.1): rows 1-2 fringe,
-// row 3 forehead with a few strands, row 4 brows, row 5 eyes 2x1 each
-// with a 2px gap, row 6 nose shadow or none, row 7 mouth 2px, row 8
-// chin. Against v1 (pixel-for-pixel from the reference) the row map
-// fixes: row 3 was all hair, now forehead in the shadow tone under the
-// fringe with two hair-strand dips; row 4 was all shadow, now skin with
-// 2px brows in the darker hair colour above each eye; the eyes were
-// 3 rows tall, now the report's Large 2x2 on rows 5-6 (white catchlight
-// at the outer top corner, purple iris, lighter inner bottom) and no
-// nose; the mouth moves up from row 8 to row 7, 2px, with a lighter
-// chin below it; 1px blush per cheek on row 6. The mouth stays: the
-// reference face has none, but the user call keeps it.
+// The corrected face map (real-skins report §3 R3), as palette keys:
+// rows 0-2 hair; row 3 hair with skin breaking through at centre
+// cols 3-5 (the dip extends to col 5 on one side only, never both);
+// row 4 brows, dark 2px blocks at cols 1-2 and 5-6; rows 5-6 eyes
+// 2x2 each (row 5 white outer + iris inner, row 6 light outer + light
+// iris inner); row 7 blush at cols 1-2 and 5-6 with the mouth kept
+// (open user call) at centre cols 3-4 in the skin shade. No chin
+// highlight.
 const FACE_MAP = [
-  ['hair-red-dark', 'hair-red', 'hair-red', 'hair-red', 'hair-red', 'hair-red', 'hair-red', 'hair-red-dark'],
-  ['hair-red-dark', 'hair-red', 'hair-red', 'hair-red', 'hair-red', 'hair-red', 'hair-red', 'hair-red-dark'],
-  ['skin-2', 'skin-2', 'hair-red', 'skin-2', 'skin-2', 'hair-red', 'skin-2', 'skin-2'],
-  ['skin', 'hair-red-dark', 'hair-red-dark', 'skin', 'skin', 'hair-red-dark', 'hair-red-dark', 'skin'],
+  ['hair1', 'hair1', 'hair1', 'hair1', 'hair1', 'hair1', 'hair1', 'hair1'],
+  ['hair2', 'hair2', 'hair2', 'hair2', 'hair2', 'hair2', 'hair2', 'hair2'],
+  ['hair3', 'hair3', 'hair3', 'hair3', 'hair3', 'hair3', 'hair3', 'hair3'],
+  ['hair3', 'hair3', 'hair3', 'skin', 'skin', 'skin', 'hair3', 'hair3'],
+  ['skin', 'hair0', 'hair0', 'skin', 'skin', 'hair0', 'hair0', 'skin'],
   ['skin', 'eye-white', 'eye-purple', 'skin', 'skin', 'eye-purple', 'eye-white', 'skin'],
-  ['skin-shade', 'eye-purple', 'eye-light', 'skin', 'skin', 'eye-light', 'eye-purple', 'skin-shade'],
-  ['skin', 'skin', 'skin', 'skin-shade', 'skin-shade', 'skin', 'skin', 'skin'],
-  ['skin', 'skin', 'skin', 'skin-bright', 'skin-bright', 'skin', 'skin', 'skin'],
+  ['skin', 'eye-pale', 'eye-light', 'skin', 'skin', 'eye-light', 'eye-pale', 'skin'],
+  ['skin', 'blush', 'blush', 'skin-shade', 'skin-shade', 'blush', 'blush', 'skin'],
 ];
 
 // Fill one whole face with a color.
 function fillFace(canvas, part, layer, face, color) {
   const r = faceRect(variant, part, layer, face);
   fillRect(canvas, r.x, r.y, r.w, r.h, color);
-}
-
-// Fill face-local row bands: [[firstRow, lastRowExclusive, color], ...].
-function fillRows(canvas, part, layer, face, bands) {
-  const r = faceRect(variant, part, layer, face);
-  for (const [first, last, color] of bands) {
-    fillRect(canvas, r.x, r.y + first, r.w, last - first, color);
-  }
 }
 
 // Fill a face-local block: (lx, ly) is the top-left, w/h the size.
@@ -81,322 +74,295 @@ function facePixel(canvas, part, layer, face, lx, ly, color) {
   fillBlock(canvas, part, layer, face, lx, ly, 1, 1, color);
 }
 
-// The 1-row checkerboard bridge (report §3.2): in the first row of the
-// lighter band, every other pixel takes the darker colour, so the band
-// boundary reads as a blend instead of a hard stripe. Only used on the
-// large hair faces (head back/sides/top, torso back), never on the face,
-// eyes, or small limbs.
-function bridgeRow(canvas, part, layer, face, row, darkerColor) {
+// Wide-step mottle hash (real-skins report §3 R4): step 1's mottleHash
+// (13x + 7y) spreads too narrowly for 3-4px-wide faces — a whole row
+// can land in one band. (41x + 21y) % 100 was verified by brute force
+// to hit >=2 bands on every 3-4px row and >=3 on every 8px row, with
+// consecutive rows always differing and no run of 3 identical rows,
+// for all rows 0-11. Deterministic: same (x, y), same hash.
+function mottleH(x, y) {
+  return (41 * x + 21 * y) % 100;
+}
+
+// Pick a shade from a 4-shade list [light, base, shadow, deep] by the
+// wide mottle hash: ~15% light, ~60% base, ~20% shadow, ~5% deep.
+// Same (x, y) always picks the same shade.
+function mottlePickWide(shades, x, y) {
+  const h = mottleH(x, y);
+  if (h < 15) return shades[0];
+  if (h < 75) return shades[1];
+  if (h < 95) return shades[2];
+  return shades[3];
+}
+
+// Weighted pick from [[color, weight], ...] (weights sum to 100) by the
+// wide mottle hash. Used for AO gradients (row 10: 50% shadow mix,
+// row 11: 75% shadow mix) and the sole, never a solid row.
+function weightedPick(entries, x, y) {
+  const h = mottleH(x, y);
+  let acc = 0;
+  for (const [color, w] of entries) {
+    acc += w;
+    if (h < acc) return color;
+  }
+  return entries[entries.length - 1][0];
+}
+
+// Paint a face-local rectangle (x0..x1, y0..y1, half-open) by calling
+// pick(x, y) for each pixel; pick returns a raw palette colour, shaded
+// per face before painting.
+function paintRegion(canvas, part, layer, face, palette, x0, y0, x1, y1, pick) {
   const r = faceRect(variant, part, layer, face);
-  for (let x = 0; x < r.w; x++) {
-    if ((x + row) % 2 === 0) {
-      fillRect(canvas, r.x + x, r.y + row, 1, 1, darkerColor);
+  for (let y = y0; y < y1; y++) {
+    for (let x = x0; x < x1; x++) {
+      const color = pick(x, y);
+      if (color) fillRect(canvas, r.x + x, r.y + y, 1, 1, faceColor(color, face));
     }
   }
 }
 
-// Vertical 1px strands (report §4.3): [[lx, firstRow, lastRowExclusive,
-// paletteKey], ...], each 2-4px long in a +/-1 ramp step from the local
-// band colour, following the lock direction (down on back/sides).
-function paintStrands(canvas, part, layer, face, palette, strands) {
-  const r = faceRect(variant, part, layer, face);
-  for (const [lx, first, last, key] of strands) {
-    fillRect(
-      canvas,
-      r.x + lx,
-      r.y + first,
-      1,
-      last - first,
-      faceColor(palette[key], face),
-    );
+// One pixel of the long-hair gradient (R1): a vertical ramp in one hue
+// family, lightest column down the centre (rows 2-5), 2px-wide strand
+// runs a step lighter or darker, and the orange-yellow tips ramp
+// dithered in where the hair ends. `rowIdx` gives the base ramp index
+// per row; `radial` is the centre highlight strength (2 back, 1 sides);
+// `strands` are {x0, x1, y0, y1, step} runs; `tips` is
+// {start, frac, tip} — from row `start`, the tips ramp dithers in with
+// per-row hair fractions and tip indices; `accent` is {y, x, key} for
+// one dark accent (the hair tie). Returns a raw palette colour.
+function hairAt(palette, x, y, { rowIdx, radial, strands, tips, accent }) {
+  if (accent && y === accent.y && accent.x.includes(x)) return palette[accent.key];
+  let idx = rowIdx[y];
+  if (y >= 2 && y <= 5) {
+    if (x === 3 || x === 4) idx += radial;
+    else if (radial === 2 && (x === 2 || x === 5)) idx += 1;
   }
-}
-
-// Hair gradient bands for an 8-row side face (top to bottom): red,
-// lighter red, orange, yellow tips on the bottom two rows, in unequal
-// bands so the middle steps read wider than the tips.
-function hairSideBands(palette, face) {
-  const c = (name) => faceColor(palette[name], face);
-  return [
-    [0, 3, c('hair-red')],
-    [3, 4, c('hair-red-light')],
-    [4, 6, c('hair-orange')],
-    [6, 8, c('hair-yellow')],
-  ];
-}
-
-// One hair side face (head back/right/left, base or overlay): gradient
-// bands, checkerboard bridges at the three boundaries, then vertical
-// strands, light locks and dark locks alternating down the face.
-function paintHairSide(canvas, part, layer, face, palette) {
-  const c = (name) => faceColor(palette[name], face);
-  fillRows(canvas, part, layer, face, hairSideBands(palette, face));
-  bridgeRow(canvas, part, layer, face, 3, c('hair-red'));
-  bridgeRow(canvas, part, layer, face, 4, c('hair-red-light'));
-  bridgeRow(canvas, part, layer, face, 6, c('hair-orange'));
-  paintStrands(canvas, part, layer, face, palette, [
-    [1, 1, 3, 'hair-red-light'],
-    [5, 0, 2, 'hair-red-light'],
-    [3, 4, 6, 'hair-yellow'],
-    [6, 4, 6, 'hair-red'],
-    [2, 6, 8, 'hair-orange'],
-    [4, 6, 7, 'hair-orange'],
-  ]);
-}
-
-// The top of the head: crown gradient (highlight at the front edge,
-// yellow tips at the back edge) with bridges, plus concentric crown
-// shading (report §4.3): the darkest colour as a narrow block in the
-// middle, the next-darkest as a ring around it, lighter steps outside.
-function paintHairTop(canvas, part, layer, palette) {
-  const face = 'top';
-  const c = (name) => faceColor(palette[name], face);
-  fillRows(canvas, part, layer, face, [
-    [0, 2, c('hair-highlight')],
-    [2, 4, c('hair-red')],
-    [4, 6, c('hair-orange')],
-    [6, 8, c('hair-yellow')],
-  ]);
-  bridgeRow(canvas, part, layer, face, 2, c('hair-highlight'));
-  bridgeRow(canvas, part, layer, face, 4, c('hair-red'));
-  bridgeRow(canvas, part, layer, face, 6, c('hair-orange'));
-  // Ring first, then the centre block over it.
-  for (const [lx, ly] of [
-    [2, 1],
-    [3, 1],
-    [4, 1],
-    [5, 1],
-    [2, 2],
-    [5, 2],
-    [2, 3],
-    [5, 3],
-    [2, 4],
-    [3, 4],
-    [4, 4],
-    [5, 4],
-  ]) {
-    facePixel(canvas, part, layer, face, lx, ly, c('hair-red'));
+  for (const s of strands) {
+    if (x >= s.x0 && x <= s.x1 && y >= s.y0 && y <= s.y1) idx += s.step;
   }
-  for (const [lx, ly] of [
-    [3, 2],
-    [4, 2],
-    [3, 3],
-    [4, 3],
-  ]) {
-    facePixel(canvas, part, layer, face, lx, ly, c('hair-red-dark'));
+  idx = Math.max(0, Math.min(9, idx));
+  if (tips && y >= tips.start) {
+    const k = y - tips.start;
+    if (mottleH(x, y) >= tips.frac[k] * 100) return palette[`tip${tips.tip[k]}`];
   }
+  return palette[`hair${idx}`];
 }
 
-// One diagonal fold stroke (report §6.1): a 2px diagonal in the shadow
-// colour with a 1px highlight parallel on the lit side (above, since
-// the light comes from above). `down` picks the slope: down-right when
-// true, down-left when false. (lx, ly) is the stroke's top pixel.
-function paintFold(canvas, part, layer, face, palette, lx, ly, down) {
-  const c = (name) => faceColor(palette[name], face);
-  const dx = down ? 1 : -1;
-  facePixel(canvas, part, layer, face, lx, ly, c('blouse-bright'));
-  facePixel(canvas, part, layer, face, lx + dx, ly + 1, c('blouse-bright'));
-  facePixel(canvas, part, layer, face, lx, ly + 1, c('blouse-shade'));
-  facePixel(canvas, part, layer, face, lx + dx, ly + 2, c('blouse-shade'));
-}
+// Hair contexts. The head carries the red ramp only: the tips live
+// where the long hair ends, on the body back.
+const HEAD_STRANDS = [
+  { x0: 1, x1: 2, y0: 1, y1: 4, step: 1 },
+  { x0: 6, x1: 7, y0: 2, y1: 5, step: -1 },
+];
+const HEAD_BACK = {
+  rowIdx: [1, 2, 3, 4, 5, 6, 7, 8],
+  radial: 2,
+  strands: HEAD_STRANDS,
+  tips: null,
+  accent: { y: 6, x: [3, 4], key: 'hair0' },
+};
+const HEAD_SIDE = {
+  rowIdx: [1, 2, 3, 4, 5, 6, 7, 8],
+  radial: 1,
+  strands: [{ x0: 1, x1: 2, y0: 1, y1: 3, step: 1 }],
+  tips: null,
+  accent: null,
+};
+const HEAD_TOP = {
+  rowIdx: [1, 2, 3, 4, 5, 4, 3, 2],
+  radial: 1,
+  strands: [],
+  tips: null,
+  accent: null,
+};
+// The body back continues the head-back ramp (row 0 meets the
+// head-back bottom at the same shade) and ends in the orange-yellow
+// tips at rows 2-3.
+const BODY_BACK_HAIR = {
+  rowIdx: [8, 9, 9, 9],
+  radial: 2,
+  strands: [
+    { x0: 1, x1: 2, y0: 0, y1: 2, step: 1 },
+    { x0: 5, x1: 6, y0: 1, y1: 3, step: -1 },
+  ],
+  tips: { start: 1, frac: [0.75, 0.5, 0.25], tip: [1, 3, 5] },
+  accent: null,
+};
+
+// Leg segment boundaries, per column (R7): each boundary zigzags +-1
+// row across columns, so no segment edge is a straight horizontal
+// line. [skirtEnd, skinEnd, sockEnd, shoeEnd) per column; the sole
+// runs to the bottom (row 12).
+const LEG_BOUNDS = [
+  [5, 7, 10, 11],
+  [6, 8, 9, 10],
+  [5, 7, 10, 11],
+  [6, 8, 9, 10],
+];
 
 export function paint(canvas, palette) {
   const c = (name, face) => faceColor(palette[name], face);
 
+  // Mottle shade sets, [light, base, shadow, deep].
+  const skinMottle = [palette['skin-bright'], palette.skin, palette['skin-2'], palette['skin-shade']];
+  const blouseMottle = [palette['blouse-bright'], palette.blouse, palette['blouse2'], palette['blouse0']];
+  const blouseChest = [palette['blouse-bright'], palette['blouse4'], palette['blouse2'], palette['blouse0']];
+  const darkMottle = [palette['dark4'], palette['dark2'], palette['dark1'], palette['dark0']];
+  const cuffMottle = [palette.blouse, palette['blouse2'], palette['blouse-shade'], palette['blouse0']];
+  const skinPick = (x, y) => mottlePickWide(skinMottle, x, y);
+  const blousePick = (x, y) => mottlePickWide(blouseMottle, x, y);
+  const chestPick = (x, y) => mottlePickWide(blouseChest, x, y);
+  const darkPick = (x, y) => mottlePickWide(darkMottle, x, y);
+  const cuffPick = (x, y) => mottlePickWide(cuffMottle, x, y);
+  const solePick = (x, y) => weightedPick([[palette.sole, 70], [palette['blouse-shade'], 30]], x, y);
+  // AO as a 2-row gradient (R4): row 10 is a 50% shadow mix, row 11
+  // a 75% shadow mix, never a solid row.
+  const ao10 = (x, y) => weightedPick([[palette['blouse2'], 50], [palette.blouse, 35], [palette['blouse-bright'], 15]], x, y);
+  const ao11 = (x, y) => weightedPick([[palette['blouse2'], 60], [palette['blouse0'], 15], [palette.blouse, 25]], x, y);
+  // Neck shadow (body front row 0): the same 50% shadow mix, in skin.
+  const neckPick = (x, y) => weightedPick([[palette['skin-2'], 50], [palette.skin, 35], [palette['skin-soft'], 15]], x, y);
+
   // ---- Head base ----
-  // Front: the face map, pixel for pixel.
-  const hf = faceRect(variant, 'head', 'base', 'front');
-  for (let y = 0; y < 8; y++) {
-    for (let x = 0; x < 8; x++) {
-      fillRect(canvas, hf.x + x, hf.y + y, 1, 1, palette[FACE_MAP[y][x]]);
-    }
-  }
-  // Back and sides: gradient hair with strands and bridges.
-  for (const face of ['back', 'right', 'left']) {
-    paintHairSide(canvas, 'head', 'base', face, palette);
-  }
-  // Top: crown gradient with concentric shading. Bottom: darkest red,
-  // under the hair.
-  paintHairTop(canvas, 'head', 'base', palette);
+  // Front: the corrected face map (R3), pixel for pixel.
+  paintRegion(canvas, 'head', 'base', 'front', palette, 0, 0, 8, 8, (x, y) => palette[FACE_MAP[y][x]]);
+  // Back and sides: the R1 hair gradient (red ramp only; the tips
+  // live on the body back).
+  paintRegion(canvas, 'head', 'base', 'back', palette, 0, 0, 8, 8, (x, y) => hairAt(palette, x, y, HEAD_BACK));
+  paintRegion(canvas, 'head', 'base', 'right', palette, 0, 0, 8, 8, (x, y) => hairAt(palette, x, y, HEAD_SIDE));
+  paintRegion(canvas, 'head', 'base', 'left', palette, 0, 0, 8, 8, (x, y) => hairAt(palette, x, y, HEAD_SIDE));
+  // Top: crown gradient, lightest in the middle. Bottom: darkest hair.
+  paintRegion(canvas, 'head', 'base', 'top', palette, 0, 0, 8, 8, (x, y) => hairAt(palette, x, y, HEAD_TOP));
   fillFace(canvas, 'head', 'base', 'bottom', c('hair-red-dark', 'bottom'));
 
-  // ---- Head overlay: hair ----
-  // Front: bangs on rows 0-1, hanging 1 row lower than the base fringe
-  // with drip pixels at rows 2 (over the base strands), hair frame down
-  // the sides (x=0 and x=7 on rows 2-5, darker on row 6, closing in at
-  // row 7), and the white corner accents carried from the reference.
-  // The middle stays clear so the base face shows through.
-  fillRows(canvas, 'head', 'overlay', 'front', [
-    [0, 2, c('hair-red', 'front')],
-  ]);
-  for (const lx of [2, 5]) {
-    facePixel(canvas, 'head', 'overlay', 'front', lx, 2, c('hair-red', 'front'));
+  // ---- Head overlay: sparse accents only (R2) ----
+  // Front: fringe strands over the forehead, rows 1-4, hanging 1 row
+  // below the base fringe edge with irregular ends. No frame, no
+  // corner pixels; the white corner accents are gone.
+  const fringe = [
+    [1, 1], [1, 2],
+    [2, 1], [2, 2], [2, 3], [2, 4],
+    [3, 1], [3, 2],
+    [4, 1], [4, 2], [4, 3],
+    [5, 1], [5, 2], [5, 3],
+    [6, 1], [6, 2],
+  ];
+  for (const [x, y] of fringe) {
+    facePixel(canvas, 'head', 'overlay', 'front', x, y, c('hair-red', 'front'));
   }
-  // Hair frame down the sides of the front face.
-  for (const lx of [0, 7]) {
-    fillBlock(canvas, 'head', 'overlay', 'front', lx, 2, 1, 4, c('hair-red', 'front'));
-    fillBlock(canvas, 'head', 'overlay', 'front', lx, 6, 1, 1, c('hair-red-dark', 'front'));
+  // Back: strand tips at rows 6-7 only, plus two pixels at row 0.
+  for (const [x, y] of [[1, 6], [4, 6], [6, 6], [2, 7], [5, 7]]) {
+    facePixel(canvas, 'head', 'overlay', 'back', x, y, c('tip5', 'back'));
   }
-  fillBlock(canvas, 'head', 'overlay', 'front', 1, 7, 1, 1, c('hair-red-dark', 'front'));
-  fillBlock(canvas, 'head', 'overlay', 'front', 6, 7, 1, 1, c('hair-red-dark', 'front'));
-  // White corner accents (reference): top corners of the fringe.
-  for (const [lx, ly] of [
-    [0, 0],
-    [7, 0],
-    [0, 1],
-    [1, 1],
-    [6, 1],
-    [7, 1],
-  ]) {
-    facePixel(canvas, 'head', 'overlay', 'front', lx, ly, palette['blouse-bright']);
+  for (const x of [3, 4]) {
+    facePixel(canvas, 'head', 'overlay', 'back', x, 0, c('hair8', 'back'));
   }
-  // Back and sides: full gradient, same as the base.
-  for (const face of ['back', 'right', 'left']) {
-    paintHairSide(canvas, 'head', 'overlay', face, palette);
-  }
-  // Top: same crown gradient as the base.
-  paintHairTop(canvas, 'head', 'overlay', palette);
-  // Bottom: left clear.
-  // Pointed ears: small skin triangles on the side faces, top rows,
-  // painted over the hair. Right face tip at local x=4; left face is
-  // the mirror.
-  for (const [lx, ly] of [
-    [4, 0],
-    [3, 1],
-    [4, 1],
-  ]) {
+  // Pointed ears: small skin triangles on the side faces, top rows.
+  for (const [lx, ly] of [[4, 0], [3, 1], [4, 1]]) {
     facePixel(canvas, 'head', 'overlay', 'right', lx, ly, palette.skin);
   }
-  for (const [lx, ly] of [
-    [3, 0],
-    [3, 1],
-    [4, 1],
-  ]) {
+  for (const [lx, ly] of [[3, 0], [3, 1], [4, 1]]) {
     facePixel(canvas, 'head', 'overlay', 'left', lx, ly, palette.skin);
   }
 
-  // ---- Body base: off-shoulder blouse ----
-  // Front: neck AO on row 0, skin shoulders on row 1, bright collar on
-  // row 2, blouse from row 3, waistband shade on rows 10-11. Long hair
-  // falls over the shoulders at the outer columns (red rows 0-1,
-  // orange tips row 2). Two diagonal folds with parallel highlights.
-  fillRows(canvas, 'body', 'base', 'front', [
-    [0, 1, palette['skin-shade']],
-    [1, 2, c('skin', 'front')],
-    [2, 3, palette['blouse-bright']],
-    [3, 10, c('blouse', 'front')],
-    [10, 12, palette['blouse-shade']],
-  ]);
-  for (const lx of [0, 7]) {
-    facePixel(canvas, 'body', 'base', 'front', lx, 0, c('hair-red', 'front'));
-    facePixel(canvas, 'body', 'base', 'front', lx, 1, c('hair-red', 'front'));
-    facePixel(canvas, 'body', 'base', 'front', lx, 2, c('hair-orange', 'front'));
-  }
-  paintFold(canvas, 'body', 'base', 'front', palette, 1, 4, true);
-  paintFold(canvas, 'body', 'base', 'front', palette, 5, 7, true);
-  // Back: long hair down the back (red rows 0-1, orange row 2, yellow
-  // tips row 3, with bridges and strands), a shadow line under the
-  // hair at row 4, blouse rows 5-9, waistband shade rows 10-11, and two
-  // mirrored folds.
-  fillRows(canvas, 'body', 'base', 'back', [
-    [0, 2, c('hair-red', 'back')],
-    [2, 3, c('hair-orange', 'back')],
-    [3, 4, c('hair-yellow', 'back')],
-    [4, 5, palette['blouse-shade']],
-    [5, 10, c('blouse', 'back')],
-    [10, 12, palette['blouse-shade']],
-  ]);
-  bridgeRow(canvas, 'body', 'base', 'back', 2, c('hair-red', 'back'));
-  bridgeRow(canvas, 'body', 'base', 'back', 3, c('hair-orange', 'back'));
-  paintStrands(canvas, 'body', 'base', 'back', palette, [
-    [2, 0, 2, 'hair-orange'],
-    [5, 0, 2, 'hair-orange'],
-  ]);
-  paintFold(canvas, 'body', 'base', 'back', palette, 6, 5, false);
-  paintFold(canvas, 'body', 'base', 'back', palette, 2, 7, false);
-  // Sides: skin shoulders wrap around (rows 0-1), collar row 2, blouse
-  // rows 3-9, waistband shade rows 10-11.
+  // ---- Body base: off-shoulder blouse, mottled (R4) ----
+  // Front: neck shadow row 0, skin shoulders row 1, chest lighter
+  // rows 2-4, blouse rows 5-9, waist AO gradient rows 10-11.
+  paintRegion(canvas, 'body', 'base', 'front', palette, 0, 0, 8, 1, neckPick);
+  paintRegion(canvas, 'body', 'base', 'front', palette, 0, 1, 8, 2, skinPick);
+  paintRegion(canvas, 'body', 'base', 'front', palette, 0, 2, 8, 5, chestPick);
+  paintRegion(canvas, 'body', 'base', 'front', palette, 0, 5, 8, 10, blousePick);
+  paintRegion(canvas, 'body', 'base', 'front', palette, 0, 10, 8, 11, ao10);
+  paintRegion(canvas, 'body', 'base', 'front', palette, 0, 11, 8, 12, ao11);
+  // Back: long hair down the back rows 0-3 (tips end at row 3),
+  // shadow-heavy transition row 4, blouse rows 5-9, waist AO 10-11.
+  paintRegion(canvas, 'body', 'base', 'back', palette, 0, 0, 8, 4, (x, y) => hairAt(palette, x, y, BODY_BACK_HAIR));
+  paintRegion(canvas, 'body', 'base', 'back', palette, 0, 4, 8, 5, ao10);
+  paintRegion(canvas, 'body', 'base', 'back', palette, 0, 5, 8, 10, blousePick);
+  paintRegion(canvas, 'body', 'base', 'back', palette, 0, 10, 8, 11, ao10);
+  paintRegion(canvas, 'body', 'base', 'back', palette, 0, 11, 8, 12, ao11);
+  // Sides: skin shoulders rows 0-1, chest rows 2-4, blouse 5-9, AO 10-11.
   for (const face of ['right', 'left']) {
-    fillRows(canvas, 'body', 'base', face, [
-      [0, 2, c('skin', face)],
-      [2, 3, palette['blouse-bright']],
-      [3, 10, c('blouse', face)],
-      [10, 12, palette['blouse-shade']],
-    ]);
+    paintRegion(canvas, 'body', 'base', face, palette, 0, 0, 4, 2, skinPick);
+    paintRegion(canvas, 'body', 'base', face, palette, 0, 2, 4, 5, chestPick);
+    paintRegion(canvas, 'body', 'base', face, palette, 0, 5, 4, 10, blousePick);
+    paintRegion(canvas, 'body', 'base', face, palette, 0, 10, 4, 11, ao10);
+    paintRegion(canvas, 'body', 'base', face, palette, 0, 11, 4, 12, ao11);
   }
   // Top: skin (neck/shoulders). Bottom: hem shade.
   fillFace(canvas, 'body', 'base', 'top', c('skin', 'top'));
   fillFace(canvas, 'body', 'base', 'bottom', palette['blouse-shade']);
 
-  // ---- Arms base: long white sleeves (carried from the reference) ----
-  // Shaded around the cylinder, lit side to shadow side (no pillow
-  // shading): bright first column, base middle, shade last column. The
-  // inner faces (facing the body) run a step darker. Cuff ring on rows
-  // 10-11, one diagonal fold per front/back face at the elbow.
-  for (const part of ['rightArm', 'leftArm']) {
-    for (const face of ['front', 'back', 'right', 'left']) {
-      const inner =
-        (part === 'rightArm' && face === 'left') ||
-        (part === 'leftArm' && face === 'right');
-      const r = faceRect(variant, part, 'base', face);
-      const cols =
-        r.w === 3
-          ? ['blouse-bright', 'blouse', 'blouse-shade']
-          : inner
-            ? ['blouse', 'blouse', 'blouse-shade', 'blouse-shade']
-            : ['blouse-bright', 'blouse', 'blouse', 'blouse-shade'];
-      cols.forEach((key, i) => {
-        fillRect(canvas, r.x + i, r.y, 1, 10, c(key, face));
-        fillRect(canvas, r.x + i, r.y + 10, 1, 2, c('blouse-shade', face));
-      });
-    }
-    // Elbow folds: front slopes down-right, back mirrors down-left.
-    paintFold(canvas, part, 'base', 'front', palette, 0, 5, true);
-    paintFold(canvas, part, 'base', 'back', palette, 2, 5, false);
-    fillFace(canvas, part, 'base', 'top', c('blouse-bright', 'top'));
-    fillFace(canvas, part, 'base', 'bottom', c('blouse', 'bottom'));
+  // R5 motif: one connected red trim per garment face, 2px wide,
+  // running rows 4-8 and shifting ~1 col per row, in two close
+  // shades. The back mirrors the front.
+  const trim = [[1, 4], [2, 4], [2, 5], [3, 5], [2, 6], [3, 6], [3, 7], [4, 7], [4, 8], [5, 8]];
+  for (const [x, y] of trim) {
+    const shade = (x + y) % 2 === 0 ? 'hair-red-dark' : 'hair-red';
+    facePixel(canvas, 'body', 'base', 'front', x, y, c(shade, 'front'));
+    facePixel(canvas, 'body', 'base', 'back', 7 - x, y, c(shade, 'back'));
+  }
+  // R8: hair falling over ONE shoulder (the left) onto the body front,
+  // a fixed pixel map; everything else stays mirrored.
+  const lock = [
+    [0, 0, 'hair2'], [1, 0, 'hair0'],
+    [0, 1, 'hair-red'], [1, 1, 'hair2'],
+    [0, 2, 'hair5'], [1, 2, 'hair3'],
+    [0, 3, 'tip2'], [1, 3, 'tip1'],
+  ];
+  for (const [x, y, key] of lock) {
+    facePixel(canvas, 'body', 'base', 'front', x, y, c(key, 'front'));
+  }
+  // ---- Body overlay: one belt buckle (R2, localised detail) ----
+  for (const x of [3, 4]) {
+    facePixel(canvas, 'body', 'overlay', 'front', x, 10, c('tip4', 'front'));
   }
 
-  // ---- Legs base: dark skirt, then the reference legs below ----
-  // Rows 0-4 skirt, 5-6 skin, 7 sock-top band, 8 white socks, 9 shadow
-  // line at the sock/shoe boundary, 10 black shoes, 11 white sole.
-  // Inner faces (facing the body) run a step darker on the skin and
-  // sock rows. Two diagonal fold ridges per skirt front/back, and a
-  // toe highlight on each shoe front.
+  // ---- Arms base: long white sleeves (R6) ----
+  // Sleeve rows mottled; the cuff boundary zigzags +-1 row across
+  // columns (never a straight horizontal line); cuff rows mottled a
+  // step darker. No fold strokes, no overlay.
+  for (const part of ['rightArm', 'leftArm']) {
+    for (const face of ['front', 'back', 'right', 'left']) {
+      const r = faceRect(variant, part, 'base', face);
+      const cuffStart = r.w === 3 ? [10, 9, 10] : [10, 9, 10, 9];
+      paintRegion(canvas, part, 'base', face, palette, 0, 0, r.w, 12, (x, y) =>
+        (y >= cuffStart[x] ? cuffPick : blousePick)(x, y));
+    }
+    fillFace(canvas, part, 'base', 'top', c('blouse-bright', 'top'));
+    fillFace(canvas, part, 'base', 'bottom', c('blouse-shade', 'bottom'));
+  }
+
+  // ---- Legs base: skirt, skin, socks, shoes, sole (R7) ----
+  // Segment boundaries zigzag +-1 row across columns (LEG_BOUNDS);
+  // every segment is mottled per row; the sock gets its 1px shadow
+  // line, the shoe a toe highlight, the sole a distinct light row.
   for (const part of ['rightLeg', 'leftLeg']) {
     for (const face of ['front', 'back', 'right', 'left']) {
-      const inner =
-        (part === 'rightLeg' && face === 'left') ||
-        (part === 'leftLeg' && face === 'right');
-      fillRows(canvas, part, 'base', face, [
-        [0, 5, c('skirt', face)],
-        [5, 7, c(inner ? 'skin-shade' : 'skin', face)],
-        [7, 8, palette['blouse-shade']],
-        [8, 9, c(inner ? 'blouse-shade' : 'blouse', face)],
-        [9, 10, palette['blouse-shade']],
-        [10, 11, c('shoe', face)],
-        [11, 12, palette.sole],
-      ]);
-      // Sock shade column at the edge (outer faces only; inner faces
-      // are already the shade colour).
-      if (!inner) {
-        const r = faceRect(variant, part, 'base', face);
-        fillRect(canvas, r.x + r.w - 1, r.y + 8, 1, 1, palette['blouse-shade']);
-      }
-      // Skirt folds: two short diagonal ridges in the light step.
+      paintRegion(canvas, part, 'base', face, palette, 0, 0, 4, 12, (x, y) => {
+        const [skirtEnd, skinEnd, sockEnd, shoeEnd] = LEG_BOUNDS[x];
+        if (y < skirtEnd) return darkPick(x, y);
+        if (y < skinEnd) return skinPick(x, y);
+        if (y < sockEnd) return blousePick(x, y);
+        if (y < shoeEnd) return darkPick(x, y);
+        return solePick(x, y);
+      });
       if (face === 'front' || face === 'back') {
-        for (const [lx, ly, dx] of [
-          [0, 1, 1],
-          [3, 2, -1],
-        ]) {
-          facePixel(canvas, part, 'base', face, lx, ly, c('skirt-light', face));
-          facePixel(canvas, part, 'base', face, lx + dx, ly + 1, c('skirt-light', face));
+        // R5 motif: one connected gold trim on the skirt, 2px wide,
+        // rows 1-4, shifting ~1 col per row; the back mirrors it.
+        const skirtTrim = [[0, 1], [1, 1], [1, 2], [2, 2], [1, 3], [2, 3], [2, 4], [3, 4]];
+        for (const [x, y] of skirtTrim) {
+          const mx = face === 'back' ? 3 - x : x;
+          facePixel(canvas, part, 'base', face, mx, y, c((mx + y) % 2 === 0 ? 'tip2' : 'tip4', face));
         }
-        // Toe highlight on the shoe front.
-        if (face === 'front') {
-          facePixel(canvas, part, 'base', face, 1, 10, c('skirt-light', face));
-          facePixel(canvas, part, 'base', face, 2, 10, c('skirt-light', face));
+      }
+      if (face === 'front') {
+        // Sock shadow line: the last sock row per column, in the shade.
+        for (let x = 0; x < 4; x++) {
+          facePixel(canvas, part, 'base', face, x, LEG_BOUNDS[x][2] - 1, palette['blouse-shade']);
         }
+        // Toe highlight on the first shoe row per column.
+        facePixel(canvas, part, 'base', face, 1, LEG_BOUNDS[1][2], c('dark3', face));
+        facePixel(canvas, part, 'base', face, 2, LEG_BOUNDS[2][2], c('dark3', face));
       }
     }
     fillFace(canvas, part, 'base', 'top', c('skirt', 'top'));

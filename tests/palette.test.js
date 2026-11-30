@@ -1,8 +1,9 @@
-// Palette tests: the 15-colour cap, HSL ramp discipline (report §2, §7),
-// and the paint pipeline still validating 0/0 and deterministic.
+// Palette tests: the ~40-colour palette, small HSL ramp steps
+// (real-skins report §2 G1/G7, §3 R1/R9), and the paint pipeline still
+// validating 0/0 and deterministic.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { create, hexToHsl } from '../src/canvas.js';
+import { create, hexToHsl, parseColor } from '../src/canvas.js';
 import { ELFGIRL_PALETTE, ELFGIRL_RAMPS } from '../src/paint/palette.js';
 import { get } from '../src/paint/index.js';
 import { validateRgba, isValid } from '../src/validate.js';
@@ -10,9 +11,15 @@ import { SKIN_SIZE } from '../src/layout.js';
 
 const distinct = [...new Set(Object.values(ELFGIRL_PALETTE).map((h) => h.toLowerCase()))];
 
-test('palette: at most 15 distinct colours', () => {
+function rgbDistance(a, b) {
+  const [r1, g1, b1] = parseColor(a);
+  const [r2, g2, b2] = parseColor(b);
+  return Math.sqrt((r1 - r2) ** 2 + (g1 - g2) ** 2 + (b1 - b2) ** 2);
+}
+
+test('palette: total distinct colours is ~40 (real median 41)', () => {
   assert.ok(
-    distinct.length <= 15,
+    distinct.length >= 35 && distinct.length <= 45,
     `palette has ${distinct.length} distinct colours: ${distinct.join(', ')}`,
   );
 });
@@ -32,38 +39,45 @@ test('palette: measured base colours are kept', () => {
   assert.equal(ELFGIRL_PALETTE.skirt, '#0c0c0c');
 });
 
-test('palette: every ramp slot is a palette colour', () => {
+test('palette: ramps have the expected lengths and every step is a palette colour', () => {
+  const expected = { hair: 10, tips: 6, skin: 6, blouse: 5, dark: 5, eyes: 5 };
   const set = new Set(distinct);
   for (const [name, ramp] of Object.entries(ELFGIRL_RAMPS)) {
-    assert.deepEqual(Object.keys(ramp).sort(), ['base', 'deep', 'highlight', 'shadow']);
-    for (const [slot, hex] of Object.entries(ramp)) {
-      assert.ok(set.has(hex.toLowerCase()), `${name}.${slot} ${hex} is not in the palette`);
+    assert.ok(Array.isArray(ramp), `${name} ramp is not an array`);
+    assert.equal(ramp.length, expected[name], `${name} ramp has ${ramp.length} steps`);
+    for (const hex of ramp) {
+      assert.ok(set.has(hex.toLowerCase()), `${name} step ${hex} is not in the palette`);
     }
   }
 });
 
-test('palette: ramps run light to dark', () => {
+test('palette: ramps run dark to light', () => {
   for (const [name, ramp] of Object.entries(ELFGIRL_RAMPS)) {
-    const ls = ['highlight', 'base', 'shadow', 'deep'].map((s) => hexToHsl(ramp[s]).l);
+    const ls = ramp.map((hex) => hexToHsl(hex).l);
     for (let i = 1; i < ls.length; i++) {
-      assert.ok(ls[i] <= ls[i - 1], `${name}: lightness rises ${ls[i - 1]} -> ${ls[i]}`);
+      assert.ok(ls[i] > ls[i - 1], `${name}: lightness falls ${ls[i - 1]} -> ${ls[i]}`);
     }
-    assert.ok(ls[0] > ls[3], `${name}: highlight not lighter than deep`);
+  }
+});
+
+test('palette: ramp steps are small in RGB (hair/tips <=25, others <=20)', () => {
+  const limits = { hair: 25, tips: 25, skin: 20, blouse: 20, dark: 20, eyes: 20 };
+  for (const [name, ramp] of Object.entries(ELFGIRL_RAMPS)) {
+    for (let i = 1; i < ramp.length; i++) {
+      const d = rgbDistance(ramp[i - 1], ramp[i]);
+      assert.ok(
+        d <= limits[name],
+        `${name} step ${i - 1} -> ${i} (${ramp[i - 1]} -> ${ramp[i]}) is ${d.toFixed(1)} RGB units`,
+      );
+    }
   }
 });
 
 test('palette: ramp steps are roughly even in lightness', () => {
   for (const [name, ramp] of Object.entries(ELFGIRL_RAMPS)) {
-    // Distinct lightness values only: aliased slots (deep reusing
-    // shadow, etc.) are one step, not two.
-    const ls = [
-      ...new Set(
-        ['highlight', 'base', 'shadow', 'deep'].map((s) => Math.round(hexToHsl(ramp[s]).l * 10) / 10),
-      ),
-    ];
-    if (ls.length < 3) continue;
+    const ls = ramp.map((hex) => Math.round(hexToHsl(hex).l * 10) / 10);
     const gaps = [];
-    for (let i = 1; i < ls.length; i++) gaps.push(ls[i - 1] - ls[i]);
+    for (let i = 1; i < ls.length; i++) gaps.push(ls[i] - ls[i - 1]);
     const max = Math.max(...gaps);
     const min = Math.min(...gaps);
     assert.ok(
@@ -76,18 +90,29 @@ test('palette: ramp steps are roughly even in lightness', () => {
 test('palette: hue shifts follow the report rule', () => {
   const { hair, eyes, skin } = ELFGIRL_RAMPS;
   // Hair shadow: hue toward purple (350 -> 346) and more saturated.
-  assert.ok(hexToHsl(hair.shadow).h < hexToHsl(hair.base).h, 'hair shadow hue toward purple');
-  assert.ok(hexToHsl(hair.shadow).s > hexToHsl(hair.base).s, 'hair shadow more saturated');
-  // Hair highlight: hue toward yellow/orange (350 -> 0).
-  const hairHiH = hexToHsl(hair.highlight).h;
-  assert.ok(hairHiH < 30 || hairHiH > 330, 'hair highlight hue toward yellow');
-  // Eye highlight: purple toward red (253 -> 283), the warm side for purple.
-  assert.ok(hexToHsl(eyes.highlight).h > hexToHsl(eyes.base).h, 'eye highlight hue toward red');
-  // Skin shadow: same warm family, darker (hue within a few degrees of base).
+  assert.ok(hexToHsl(hair[1]).h < hexToHsl(hair[4]).h, 'hair shadow hue toward purple');
+  assert.ok(hexToHsl(hair[1]).s > hexToHsl(hair[4]).s, 'hair shadow more saturated');
+  // Hair lightest: hue toward yellow/orange (350 -> ~2).
+  const hairHiH = hexToHsl(hair[9]).h;
+  assert.ok(hairHiH < 30 || hairHiH > 330, 'hair lightest hue toward yellow');
+  // Eye ramp: the purple hue is kept across all five shades.
+  const eyeHues = eyes.map((hex) => hexToHsl(hex).h);
+  for (const h of eyeHues) {
+    assert.ok(
+      Math.abs(h - hexToHsl(eyes[2]).h) <= 5,
+      `eye hue drifts to ${h.toFixed(1)}`,
+    );
+  }
+  // Skin ramp: same warm family, hue within a few degrees of base.
   assert.ok(
-    Math.abs(hexToHsl(skin.shadow).h - hexToHsl(skin.base).h) <= 5,
-    'skin shadow keeps the warm hue',
+    Math.abs(hexToHsl(skin[5]).h - hexToHsl(skin[0]).h) <= 5,
+    'skin ramp keeps the warm hue',
   );
+  // Tips ramp: orange to yellow, hue rising from ~19 to ~50.
+  const { tips } = ELFGIRL_RAMPS;
+  assert.equal(tips[0], '#e86a2e');
+  assert.equal(tips[5], '#fedb36');
+  assert.ok(hexToHsl(tips[5]).h > hexToHsl(tips[0]).h, 'tips hue rises toward yellow');
 });
 
 test('palette: elfgirl still validates 0/0 and paints deterministically', () => {

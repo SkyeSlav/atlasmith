@@ -10,6 +10,8 @@ import {
   FACE_SHIFT,
   hexToHsl,
   shiftColor,
+  mottleHash,
+  mottlePick,
   setPixel,
   getPixel,
   fillRect,
@@ -66,6 +68,61 @@ test('canvas: shiftColor steps in HSL, deterministically', () => {
   assert.ok(dark.h < base.h, 'shadow hue toward purple');
   assert.ok(dark.s > base.s, 'shadow more saturated');
   assert.ok(dark.l < base.l, 'shadow darker');
+});
+
+test('canvas: mottleHash is deterministic and in range', () => {
+  assert.equal(mottleHash(3, 5), mottleHash(3, 5));
+  assert.equal(mottleHash(3, 5), (3 * 13 + 5 * 7) % 100);
+  for (let x = 0; x < 8; x++) {
+    for (let y = 0; y < 12; y++) {
+      const h = mottleHash(x, y);
+      assert.ok(h >= 0 && h < 100, `hash ${h} out of range at (${x}, ${y})`);
+    }
+  }
+});
+
+test('canvas: mottlePick mixes ~60% base, ~25% shadow, ~15% light', () => {
+  const shades = ['#ffffff', '#808080', '#404040', '#202020'];
+  const counts = { light: 0, base: 0, shadow: 0, deep: 0 };
+  for (let y = 0; y < 12; y++) {
+    for (let x = 0; x < 8; x++) {
+      const picked = mottlePick(shades, x, y);
+      if (picked === shades[0]) counts.light++;
+      else if (picked === shades[1]) counts.base++;
+      else if (picked === shades[2]) counts.shadow++;
+      else if (picked === shades[3]) counts.deep++;
+      else assert.fail(`mottlePick returned ${picked}, not a list member`);
+    }
+  }
+  const n = 8 * 12;
+  const pct = (c) => (100 * c) / n;
+  assert.ok(pct(counts.base) >= 50 && pct(counts.base) <= 70, `base ${pct(counts.base)}%`);
+  assert.ok(pct(counts.light) >= 10 && pct(counts.light) <= 25, `light ${pct(counts.light)}%`);
+  assert.ok(pct(counts.shadow) >= 10 && pct(counts.shadow) <= 30, `shadow ${pct(counts.shadow)}%`);
+  assert.ok(pct(counts.deep) <= 10, `deep ${pct(counts.deep)}%`);
+});
+
+test('canvas: mottlePick has no vertical stripes', () => {
+  const shades = ['#ffffff', '#808080', '#404040', '#202020'];
+  // Varying y must change the pick for every fixed x (and vice versa)
+  // on a face-sized 8x12 grid, or the mottle would read as columns.
+  // Narrow limbs (3-4 wide) can still have a single-shade row of 3-4
+  // pixels; that is not a visible band, so the test only covers 8-wide.
+  for (let x = 0; x < 8; x++) {
+    const column = new Set();
+    for (let y = 0; y < 12; y++) column.add(mottlePick(shades, x, y));
+    assert.ok(column.size >= 2, `column x=${x} is a single shade`);
+  }
+  for (let y = 0; y < 12; y++) {
+    const row = new Set();
+    for (let x = 0; x < 8; x++) row.add(mottlePick(shades, x, y));
+    assert.ok(row.size >= 2, `row y=${y} is a single shade`);
+  }
+});
+
+test('canvas: mottlePick needs a 4-shade list', () => {
+  assert.throws(() => mottlePick(['#ffffff', '#808080'], 0, 0), /4-shade list/);
+  assert.throws(() => mottlePick('not a list', 0, 0), /4-shade list/);
 });
 
 test('canvas: parseColor and toHex round-trip', () => {
